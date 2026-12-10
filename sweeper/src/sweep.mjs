@@ -11,7 +11,8 @@ export function newOutcome() {
   return {
     candidates: 0, llm_calls: 0, resolved: 0, structural_resolved: 0, would_resolve: 0,
     deferred: 0, already_resolved: 0, jev_resolved: 0, jev_present: 0, jev_uncertain: 0,
-    jev_escalated: 0, jev_input_tokens: 0, jev_screened: 0, skipped: [], failures: 0,
+    jev_escalated: 0, jev_present_escalated: 0, unchanged_since_review: 0,
+    jev_input_tokens: 0, jev_screened: 0, skipped: [], failures: 0,
   }
 }
 
@@ -92,16 +93,34 @@ export async function runSweep({ cfg, github, judge, screenFile, sleep, now = Da
         outcome.skipped.push(`${c.path}: unclear/cannot_judge`)
         continue
       }
-      const s = screen.get(c.id)
-      if (s?.band === 'present') {
-        // Calibrated "still present": keep the thread open without a reasoning call.
-        log(`skipped ${c.path} (jev noul=${s.noul.toFixed(3)} > ${cfg.jevPresentAbove}): "${short}"`)
-        outcome.jev_present++
-        outcome.skipped.push(`${c.path}: still_present/jev`)
+      // Has the file changed since the commit OCR reviewed? true / false / null (unknown).
+      const changed = await changedSinceReview({ github, c, hit })
+      if (changed === false) {
+        // Byte-identical to what the reviewer saw: nothing was fixed in this file, and
+        // no quote could pass the evidence gate. No model call.
+        log(`skipped ${c.path} (file unchanged since the reviewed commit): "${short}"`)
+        outcome.unchanged_since_review++
+        outcome.skipped.push(`${c.path}: unchanged_since_review`)
         continue
       }
+      const s = screen.get(c.id)
+      if (s?.band === 'present') {
+        if (changed === true) {
+          // The screen misses fixes it cannot see in one file (replay: 15 of 76 real
+          // fixes scored "present"). The file did change since the review, so the
+          // reasoning LLM and its evidence gate get the final say.
+          log(`${c.path}: jev noul=${s.noul.toFixed(3)} but the file changed since the reviewed commit; escalating to reasoning LLM: "${short}"`)
+          outcome.jev_present_escalated++
+        } else {
+          // Calibrated "still present": keep the thread open without a reasoning call.
+          log(`skipped ${c.path} (jev noul=${s.noul.toFixed(3)} > ${cfg.jevPresentAbove}): "${short}"`)
+          outcome.jev_present++
+          outcome.skipped.push(`${c.path}: still_present/jev`)
+          continue
+        }
+      }
       if (s?.band === 'resolve') {
-        const why = await jevResolveBlocker({ cfg, github, c, hit })
+        const why = changed === true ? await jevResolveBlocker({ cfg, github, c, hit }) : 'no record of the file changing since the reviewed commit'
         if (why) {
           log(`${c.path}: jev noul=${s.noul.toFixed(3)} but ${why}; escalating to reasoning LLM: "${short}"`)
           outcome.jev_escalated++
@@ -127,6 +146,7 @@ export async function runSweep({ cfg, github, judge, screenFile, sleep, now = Da
         diffHunk: c.diffHunk,
         patch: cmp?.patches.get(c.path) ?? null,
         loadBase: () => loadBase({ cfg, github, path: c.path, cmp }),
+        loadReviewed: () => loadReviewed({ cfg, github, c }),
       })
       if (v.verdict === 'fixed' && v.confidence === 'high') {
         if (await resolve(c, `verdict=fixed/high evidence verified: "${v.evidence.slice(0, 60)}"`, short)) outcome.resolved++
@@ -149,6 +169,33 @@ async function loadBase({ cfg, github, path, cmp }) {
   const entry = baseEntry(tree, path, { maxFileChars: cfg.maxFileChars })
   if (entry === null || entry === UNCLEAR) return entry
   return github.fetchBlob(entry.sha)
+}
+
+// The file as OCR reviewed it, for the evidence gate: a string, null (absent), UNCLEAR,
+// or undefined (the thread carries no reviewed commit).
+async function loadReviewed({ cfg, github, c }) {
+  if (!c.reviewedSha) return undefined
+  let tree
+  try {
+    tree = await github.treeAt(c.reviewedSha)
+  } catch {
+    return UNCLEAR // force-pushed away and collected: cannot tell
+  }
+  const entry = baseEntry(tree, c.path, { maxFileChars: cfg.maxFileChars })
+  if (entry === null || entry === UNCLEAR) return entry
+  return github.fetchBlob(entry.sha)
+}
+
+// Blob comparison only, no content fetch. null when the reviewed commit is unknown or
+// unreadable, or the path is missing from it (renamed since): not a reason to skip.
+async function changedSinceReview({ github, c, hit }) {
+  if (!c.reviewedSha) return null
+  try {
+    const entry = (await github.treeAt(c.reviewedSha)).entries.get(c.path)
+    return entry ? entry.sha !== hit.sha : null
+  } catch {
+    return null
+  }
 }
 
 // Why a screen "resolve" may not resolve on its own; null when it may.
@@ -238,5 +285,5 @@ export function summary(outcome, dryRun) {
   // outcome.resolved counts the structural and stage-2 resolves; the screen's are in
   // jev_resolved only. (The inline script subtracted jev_resolved twice.)
   const glm = outcome.resolved - outcome.structural_resolved
-  return `done candidates=${outcome.candidates} ${dryRun ? `would_resolve=${outcome.would_resolve}` : `resolved=${outcome.resolved + outcome.jev_resolved} (jev=${outcome.jev_resolved}, glm=${glm}, structural=${outcome.structural_resolved})`} llm_calls=${outcome.llm_calls} jev_screened=${outcome.jev_screened} jev_present=${outcome.jev_present} jev_uncertain=${outcome.jev_uncertain} jev_escalated=${outcome.jev_escalated} jev_tokens=${outcome.jev_input_tokens} already_resolved=${outcome.already_resolved} deferred=${outcome.deferred} unclear_or_present=${outcome.skipped.length} failures=${outcome.failures}${dryRun ? ' (dry-run, nothing mutated)' : ''}`
+  return `done candidates=${outcome.candidates} ${dryRun ? `would_resolve=${outcome.would_resolve}` : `resolved=${outcome.resolved + outcome.jev_resolved} (jev=${outcome.jev_resolved}, glm=${glm}, structural=${outcome.structural_resolved})`} llm_calls=${outcome.llm_calls} jev_screened=${outcome.jev_screened} jev_present=${outcome.jev_present} jev_uncertain=${outcome.jev_uncertain} jev_escalated=${outcome.jev_escalated} jev_present_escalated=${outcome.jev_present_escalated} unchanged_since_review=${outcome.unchanged_since_review} jev_tokens=${outcome.jev_input_tokens} already_resolved=${outcome.already_resolved} deferred=${outcome.deferred} unclear_or_present=${outcome.skipped.length} failures=${outcome.failures}${dryRun ? ' (dry-run, nothing mutated)' : ''}`
 }

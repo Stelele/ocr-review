@@ -172,7 +172,7 @@ test('screen: high severity escalates to stage 2 even at a low noul', async () =
 test('screen: an unchanged file escalates instead of resolving', async () => {
   const same = repoState({ 'a.js': 'same()\n' })
   const gh = fakeGithub({
-    head: same, base: same,
+    head: same, base: same, reviewed: repoState({ 'a.js': 'reviewed()\n' }),
     threads: [ocrThread({ id: 't1', path: 'a.js', finding: 'bad' })],
   })
   const o = await runSweep({
@@ -211,4 +211,64 @@ test('screen: a failed batch falls through to stage 2', async () => {
   })
   assert.equal(o.failures, 1)
   assert.equal(o.llm_calls, 1)
+})
+
+// --- the reviewed commit ----------------------------------------------------------
+test('a file unchanged since the reviewed commit is skipped without any model call', async () => {
+  const same = repoState({ 'a.js': 'flagged()\n' })
+  const gh = fakeGithub({ head: same, base: repoState({}), reviewed: same, threads: [ocrThread({ id: 't1', path: 'a.js', finding: 'bad' })] })
+  const o = await runSweep({
+    cfg: baseCfg({ jevScreenActive: true }), github: gh, judge: noJudge,
+    screenFile: screenWith({ t1: 0.01 }), sleep, log: quiet,
+  })
+  assert.equal(o.unchanged_since_review, 1)
+  assert.equal(o.llm_calls, 0)
+  assert.deepEqual(gh.resolved, [])
+})
+
+test('screen: "present" on a file changed since the review escalates to stage 2', async () => {
+  const gh = fakeGithub({
+    head: repoState({ 'a.js': 'const q = escapeRegex(input)\n' }),
+    base: repoState({}),
+    reviewed: repoState({ 'a.js': 'const q = input\n' }),
+    threads: [ocrThread({ id: 't1', path: 'a.js', finding: 'input is used unescaped' })],
+  })
+  const o = await runSweep({
+    cfg: baseCfg({ jevScreenActive: true }), github: gh,
+    judge: judgeWith({ verdict: 'fixed', confidence: 'high', evidence: 'const q = escapeRegex(input)' }),
+    screenFile: screenWith({ t1: 0.9 }), sleep, log: quiet,
+  })
+  assert.equal(o.jev_present_escalated, 1)
+  assert.deepEqual(gh.resolved, ['t1'])
+})
+
+test('stage 2: a fix that implements the finding\'s own suggestion resolves', async () => {
+  const gh = fakeGithub({
+    head: repoState({ 'a.js': 'const q = escapeRegex(input)\n' }),
+    base: repoState({}),
+    reviewed: repoState({ 'a.js': 'const q = input\n' }),
+    threads: [ocrThread({ id: 't1', path: 'a.js', finding: 'Use `const q = escapeRegex(input)` instead.' })],
+  })
+  await runSweep({
+    cfg: baseCfg(), github: gh,
+    judge: judgeWith({ verdict: 'fixed', confidence: 'high', evidence: 'const q = escapeRegex(input)' }),
+    sleep, log: quiet,
+  })
+  assert.deepEqual(gh.resolved, ['t1'])
+})
+
+test('stage 2: quoting code that was already there at review time is rejected', async () => {
+  const gh = fakeGithub({
+    head: repoState({ 'a.js': 'const q = input // still\nother()\n' }),
+    base: repoState({}),
+    reviewed: repoState({ 'a.js': 'const q = input // still\n' }),
+    threads: [ocrThread({ id: 't1', path: 'a.js', finding: 'input is used unescaped' })],
+  })
+  const o = await runSweep({
+    cfg: baseCfg(), github: gh,
+    judge: judgeWith({ verdict: 'fixed', confidence: 'high', evidence: 'const q = input // still' }),
+    sleep, log: quiet,
+  })
+  assert.deepEqual(gh.resolved, [])
+  assert.equal(o.failures, 1)
 })

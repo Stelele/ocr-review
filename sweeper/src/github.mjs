@@ -186,7 +186,7 @@ export function createGithub({ token, repo, fetchImpl = fetch, sleep, log, timeo
                   comments(first: 100) {
                     totalCount
                     pageInfo { hasNextPage }
-                    nodes { author { login } body diffHunk }
+                    nodes { author { login } body diffHunk originalCommit { oid } }
                   }
                 }
               }

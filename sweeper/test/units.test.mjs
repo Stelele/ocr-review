@@ -126,6 +126,23 @@ test('gate: rejects short, missing, finding-copied and pre-existing quotes', asy
   await assert.rejects(gate('const q = escapeRegex(input)', { base: UNCLEAR }), /unreadable/)
 })
 
+test('gate: whitespace differences in a quote are forgiven, other characters are not', async () => {
+  await gate('const q =\n    escapeRegex(input)')
+  await assert.rejects(gate('const q = escapeRegex(input);'), /not found/)
+})
+
+test('normalizeVerdict keeps only verdict, confidence and evidence', () => {
+  assert.deepEqual(normalizeVerdict({ verdict: 'fixed', confidence: 'high', evidence: 'e', evidence_kind: 'removed' }), { verdict: 'fixed', confidence: 'high', evidence: 'e' })
+})
+
+test('buildPrompt includes the hunk and the patch only when given', async () => {
+  const { buildPrompt } = await import('../src/verdict.mjs')
+  const bare = buildPrompt({ finding: 'f', path: 'p', content: 'c' }).user
+  assert.ok(!bare.includes('COMMENTED ON') && !bare.includes('unified diff'))
+  const full = buildPrompt({ finding: 'f', path: 'p', content: 'c', diffHunk: 'H', patch: 'x'.repeat(20000) }).user
+  assert.ok(full.includes('COMMENTED ON') && full.includes('[... diff truncated ...]'))
+})
+
 test('gate: only fixed/high is gated', async () => {
   await checkEvidence({ verdict: { verdict: 'still_present', confidence: 'high', evidence: '' }, finding: '', content: '', loadBase: async () => null })
 })
@@ -139,4 +156,14 @@ test('bandOf and readAnswers isolate bad answers', () => {
   const { screened, bad } = readAnswers({ answers: { a: { noul: 0.1 }, b: { noul: 'x' } } }, [{ id: 'a' }, { id: 'b' }, { id: 'c' }], t)
   assert.equal(screened.get('a').band, 'resolve')
   assert.deepEqual(bad.map((c) => c.id), ['b', 'c'])
+})
+
+test('extractVerdictJson accepts raw tabs and newlines inside the evidence string', () => {
+  const raw = '{"verdict": "fixed", "confidence": "high", "evidence": "\ttry:\n\t\tx = float(a)"}'
+  assert.equal(extractVerdictJson(raw).evidence, '\ttry:\n\t\tx = float(a)')
+})
+
+test('extractVerdictJson handles evidence that contains braces, after reasoning', () => {
+  const text = 'I checked {the loop}.\n{"verdict": "fixed", "confidence": "high", "evidence": "return {\\"ok\\": False}"}'
+  assert.equal(extractVerdictJson(text).evidence, 'return {"ok": False}')
 })

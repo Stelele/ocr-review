@@ -144,9 +144,16 @@ jobs:
         #   without one. On a 594-thread backlog replay this decided 70% of
         #   threads in 0.8 minutes at zero cost.
         #
-        #   Stage 2 (always available, unchanged): the reasoning LLM judges the
-        #   uncertain band and everything the screen could not read, with the
-        #   evidence-quote gate described below.
+        #   Stage 2 (always available): the reasoning LLM judges the uncertain
+        #   band, everything the screen could not read, and "present" threads
+        #   whose file changed since the commit OCR reviewed (the screen misses
+        #   fixes: 15 of 76 in the replay). It sees the reviewed diff hunk and the
+        #   PR's diff for the file, and must quote new code that passes the
+        #   evidence gate (sweeper/src/verdict.mjs).
+        #
+        #   A file byte-identical to the version OCR reviewed is skipped before
+        #   either stage: nothing was fixed in it. Measured with eval/replay.mjs
+        #   on 179 labeled threads; see eval/README.md.
         #
         # Fail-closed: human-replied threads (including replies beyond the first
         # 100 comments or a hasNextPage), non-OCR threads, low confidence,

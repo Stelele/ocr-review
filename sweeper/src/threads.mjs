@@ -53,6 +53,8 @@ export function classifyThread(t) {
       severity: severityOf(first.body),
       diffHunk: typeof first.diffHunk === 'string' ? first.diffHunk : null,
       originalLine: t.originalLine ?? null,
+      // The commit OCR reviewed when it posted the finding.
+      reviewedSha: first.originalCommit?.oid ?? null,
     },
   }
 }

@@ -23,7 +23,7 @@ export const BADGE = (sev) => `![bug · ${sev}](https://img.shields.io/badge/bug
 
 export function ocrThread({ id, path, finding, severity = 'medium', replies = [], resolved = false }) {
   const nodes = [
-    { author: { login: 'github-actions' }, body: `<!-- ocr-1-1-abc -->\n${BADGE(severity)}\n\n${finding}`, diffHunk: '@@ -1,1 +1,1 @@\n+flagged()' },
+    { author: { login: 'github-actions' }, body: `<!-- ocr-1-1-abc -->\n${BADGE(severity)}\n\n${finding}`, diffHunk: '@@ -1,1 +1,1 @@\n+flagged()', originalCommit: { oid: 'REVIEWED' } },
     ...replies.map((r) => ({ author: { login: r.login }, body: r.body })),
   ]
   return {
@@ -32,9 +32,10 @@ export function ocrThread({ id, path, finding, severity = 'medium', replies = []
   }
 }
 
-export function fakeGithub({ head, base, threads, headSha = 'HEAD', mergeBase = 'BASE', currentHead = headSha }) {
-  const trees = new Map([[headSha, head.tree], [mergeBase, base.tree]])
-  const blobs = new Map([...head.blobs, ...base.blobs])
+// `reviewed` is the state OCR reviewed (default: the merge-base state).
+export function fakeGithub({ head, base, reviewed = base, threads, headSha = 'HEAD', mergeBase = 'BASE', currentHead = headSha }) {
+  const trees = new Map([[headSha, head.tree], [mergeBase, base.tree], ['REVIEWED', reviewed.tree]])
+  const blobs = new Map([...head.blobs, ...base.blobs, ...reviewed.blobs])
   const resolved = []
   return {
     resolved,
