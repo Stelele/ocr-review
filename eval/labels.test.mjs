@@ -30,3 +30,7 @@ test('no reply, attachments and unrecognised replies', () => {
   assert.equal(classifyReply(['@3.txt']).kind, 'unknown')
   assert.equal(classifyReply(['Thanks, looking into it']).kind, 'unknown')
 })
+
+test('a decline that cites a commit is still a decline', () => {
+  assert.equal(classifyReply(['Declined, see commit abc1234 for context.']).kind, 'declined')
+})

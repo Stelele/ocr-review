@@ -15,8 +15,12 @@ export function classifyReply(replies) {
   if (bodies.every((b) => /^@\S+$/.test(b))) return { kind: 'unknown' }
   const text = bodies.join('\n')
   const shas = []
-  for (const re of [FIXED_SHA_RE, COMMIT_SHA_RE]) {
-    for (const m of text.matchAll(re)) if (!shas.includes(m[1])) shas.push(m[1])
+  for (const m of text.matchAll(FIXED_SHA_RE)) if (!shas.includes(m[1])) shas.push(m[1])
+  // A bare "commit <sha>" counts only in a reply that does not decline ("Declined, see
+  // commit abc1234 for context" is not a fix).
+  for (const b of bodies) {
+    if (DECLINED_RE.test(b)) continue
+    for (const m of b.matchAll(COMMIT_SHA_RE)) if (!shas.includes(m[1])) shas.push(m[1])
   }
   // A later "fixed in <sha>" wins over an earlier decline ("Real concern, but ... /
   // Owner confirmed fixing it. Commit 69a2b19").

@@ -229,7 +229,13 @@ async function jevScreen({ cfg, github, screenFile, selected, tree, startedAt, s
   for (const c of selected) {
     const hit = headFile(tree, c.path, { maxFileChars: cfg.maxFileChars })
     if (hit === null || hit === UNCLEAR) continue // structural/unclear: handled in the main loop
-    const content = await github.fetchBlob(hit.sha)
+    let content
+    try {
+      content = await github.fetchBlob(hit.sha)
+    } catch (e) {
+      log(`jev screen: ${c.path} unreadable (${e.message}); it goes to the main loop unscreened`)
+      continue
+    }
     if (content === UNCLEAR) continue
     if (!groups.has(c.path)) groups.set(c.path, [])
     groups.get(c.path).push(c)

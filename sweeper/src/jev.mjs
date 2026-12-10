@@ -38,26 +38,34 @@ export function readAnswers(body, candidates, thresholds) {
   return { screened, bad }
 }
 
-// One System One request with up to two retries on 429/5xx/non-JSON 200.
+// One System One request with up to two retries on 429/5xx/non-JSON 200/network errors.
 export function createJev({ url, token, model, timeoutMs = 60000, fetchImpl = fetch, sleep }) {
   return async function screenFile(content, questions) {
     let lastRes = null
+    let lastErr = null
     for (let attempt = 0; attempt < 3; attempt++) {
       if (attempt > 0) {
         const ra = lastRes?.headers?.get?.('retry-after')
         const ms = ra && Number.isFinite(Number(ra)) ? Number(ra) * 1000 : attempt * 5000
         await sleep(ms + Math.floor(Math.random() * 500))
       }
-      const res = await fetchImpl(`${url}/v1/systemone`, {
-        method: 'POST',
-        signal: AbortSignal.timeout(timeoutMs),
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model,
-          state: { head_code: content, note: 'This is the current version of the file at the pull request head.' },
-          questions,
-        }),
-      })
+      let res
+      try {
+        res = await fetchImpl(`${url}/v1/systemone`, {
+          method: 'POST',
+          signal: AbortSignal.timeout(timeoutMs),
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model,
+            state: { head_code: content, note: 'This is the current version of the file at the pull request head.' },
+            questions,
+          }),
+        })
+      } catch (e) {
+        lastErr = e // network blip / timeout: transient, retry
+        continue
+      }
+      lastErr = null
       let nonJson = false
       if (res.ok) {
         try {
@@ -69,6 +77,6 @@ export function createJev({ url, token, model, timeoutMs = 60000, fetchImpl = fe
       lastRes = res
       if (!nonJson && res.status !== 429 && res.status < 500) break // permanent
     }
-    throw new Error(`jev HTTP ${lastRes?.status}`)
+    throw new Error(lastErr ? `jev request failed: ${lastErr.message}` : `jev HTTP ${lastRes?.status}`)
   }
 }

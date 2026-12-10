@@ -167,3 +167,15 @@ test('extractVerdictJson handles evidence that contains braces, after reasoning'
   const text = 'I checked {the loop}.\n{"verdict": "fixed", "confidence": "high", "evidence": "return {\\"ok\\": False}"}'
   assert.equal(extractVerdictJson(text).evidence, 'return {"ok": False}')
 })
+
+test('jev client retries a network error, then succeeds', async () => {
+  const { createJev } = await import('../src/jev.mjs')
+  let calls = 0
+  const fetchImpl = async () => {
+    if (++calls === 1) throw new Error('ECONNRESET')
+    return { ok: true, status: 200, json: async () => ({ answers: {} }) }
+  }
+  const screen = createJev({ url: 'u', token: 't', model: 'm', fetchImpl, sleep: async () => {} })
+  assert.deepEqual(await screen('code', {}), { answers: {} })
+  assert.equal(calls, 2)
+})

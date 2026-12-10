@@ -9,7 +9,7 @@
 
 import { execFileSync, spawn } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
-import { join, normalize, resolve } from 'node:path'
+import { isAbsolute, join, normalize, resolve } from 'node:path'
 import { checkEvidence, extractVerdictJson, normalizeVerdict } from '../sweeper/src/verdict.mjs'
 
 const ROOT = resolve('eval/data')
@@ -75,7 +75,7 @@ function runAgent(dir, text, timeoutMs, session = null) {
     let out = ''
     child.stdout.on('data', (d) => (out += d))
     const timer = setTimeout(() => child.kill('SIGTERM'), timeoutMs)
-    child.on('error', fail)
+    child.on('error', (e) => { clearTimeout(timer); fail(e) })
     child.on('close', (code) => {
       clearTimeout(timer)
       const events = out.trim().split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean)
@@ -103,7 +103,7 @@ export function opencodeJudge({ cached, keyOf, timeoutMs = 600000 }) {
         return first
       } catch {
         // The agent sometimes ends on prose. Ask once, in the same session, for the JSON.
-        if (!first.session) return first
+        if (!first.session) throw new Error('opencode answered without a parseable verdict and no session to follow up')
         const again = await runAgent(dir, 'Reply now with ONLY the JSON object described in your instructions, nothing else.', timeoutMs, first.session)
         return { ...again, tools: [...first.tools, ...again.tools], tokens: first.tokens + again.tokens, followup: true }
       }
@@ -114,7 +114,7 @@ export function opencodeJudge({ cached, keyOf, timeoutMs = 600000 }) {
     verdict.evidence_path = evidencePath
     verdict.tools = run.tools.length
     if (evidencePath !== path) {
-      if (evidencePath.startsWith('..')) throw new Error(`evidence path escapes the repo: ${evidencePath}`)
+      if (isAbsolute(evidencePath) || evidencePath.startsWith('..')) throw new Error(`evidence path escapes the repo: ${evidencePath}`)
       const quoted = fileAtCommit(repoDir, sha, evidencePath)
       if (quoted === null) throw new Error(`evidence file not found at head: ${evidencePath}`)
       await checkEvidence({

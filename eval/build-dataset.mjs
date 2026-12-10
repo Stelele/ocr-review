@@ -18,7 +18,7 @@
 
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { dirname, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { classifyReply } from './labels.mjs'
 
@@ -29,6 +29,12 @@ const { values: opts } = parseArgs({
     out: { type: 'string', default: 'eval/data/dataset.json' },
   },
 })
+
+// The output holds private code and this repo is public: only write it where git ignores it.
+if (!resolve(opts.out).startsWith(resolve('eval/data') + sep)) {
+  console.error(`--out must be under eval/data/ (git-ignored); got ${opts.out}`)
+  process.exit(2)
+}
 
 const TOKEN = execFileSync('gh', ['auth', 'token']).toString().trim()
 const OCR_MARKER_RE = /^\s*<!--\s*ocr[-_:]/
@@ -48,7 +54,8 @@ async function api(path, { accept, method = 'GET', body } = {}) {
     })
     if (res.status === 404 || res.status === 422) return { status: res.status, data: null }
     if (res.ok) return { status: res.status, data: accept?.includes('raw') ? await res.text() : await res.json() }
-    if (attempt >= 3 || (res.status < 500 && res.status !== 429 && res.status !== 403)) {
+    const rateLimited = res.status === 429 || (res.status === 403 && res.headers.get('x-ratelimit-remaining') === '0')
+    if (attempt >= 3 || (res.status < 500 && !rateLimited)) {
       throw new Error(`${method} ${path}: HTTP ${res.status}`)
     }
     await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)))
@@ -82,9 +89,11 @@ const THREADS_Q = `query($owner:String!,$name:String!,$number:Int!,$cursor:Strin
 // --- 1. threads with an author reply, labeled ---------------------------------
 const labeled = []
 const tally = {}
+const failedPrs = []
 for (const p of prs) {
   const [owner, name] = p.repository.nameWithOwner.split('/')
   let cursor = null
+  try {
   for (;;) {
     const d = await gql(THREADS_Q, { owner, name, number: p.number, cursor })
     const pr = d.repository.pullRequest
@@ -105,8 +114,12 @@ for (const p of prs) {
     if (!pr.reviewThreads.pageInfo.hasNextPage) break
     cursor = pr.reviewThreads.pageInfo.endCursor
   }
+  } catch (e) {
+    failedPrs.push(`${p.repository.nameWithOwner}#${p.number}: ${e.message}`)
+  }
 }
 console.log('reply classes:', tally)
+if (failedPrs.length) console.log(`PRs skipped (${failedPrs.length}):`, failedPrs)
 
 // --- 2. resolve each label to (sha, expected) cases ----------------------------
 const commitCache = new Map()
