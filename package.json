@@ -1,0 +1,12 @@
+{
+  "name": "ocr-review",
+  "private": true,
+  "type": "module",
+  "description": "Reusable OpenCodeReview workflow and its verdict sweeper action",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test": "node --test \"sweeper/test/*.test.mjs\" \"eval/*.test.mjs\"",
+    "dataset": "node eval/build-dataset.mjs",
+    "replay": "node eval/replay.mjs"
+  }
+}
