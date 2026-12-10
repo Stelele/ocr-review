@@ -163,7 +163,7 @@ export async function runSweep({ cfg, github, judge, screenFile, sleep, now = Da
 }
 
 // Merge-base content of a file for the evidence gate (see checkEvidence).
-async function loadBase({ cfg, github, path, cmp }) {
+export async function loadBase({ cfg, github, path, cmp }) {
   if (!cfg.baseSha || !cmp) return undefined
   const tree = await github.treeAt(cmp.mergeBase)
   const entry = baseEntry(tree, path, { maxFileChars: cfg.maxFileChars })
@@ -173,7 +173,7 @@ async function loadBase({ cfg, github, path, cmp }) {
 
 // The file as OCR reviewed it, for the evidence gate: a string, null (absent), UNCLEAR,
 // or undefined (the thread carries no reviewed commit).
-async function loadReviewed({ cfg, github, c }) {
+export async function loadReviewed({ cfg, github, c }) {
   if (!c.reviewedSha) return undefined
   let tree
   try {

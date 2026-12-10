@@ -5,8 +5,12 @@
 // commented lines left the diff). A fix that REWRITES the commented lines in place —
 // the most common kind — never becomes outdated, so the thread stays open forever.
 //
-// Fail-closed at every step: only OCR-owned threads without human replies are touched,
-// and a thread is resolved only on (a) a verified deletion of its file, (b) a
+// Then the conversation pass (converse.mjs): OCR threads a human replied to are checked
+// by a read-only OpenCode agent; a verified claim is resolved with a note, a false one
+// gets a pushback reply (two at most), and the human's answer to the second settles it.
+//
+// Fail-closed at every step: the first pass touches only OCR threads without human
+// replies, and resolves one only on (a) a verified deletion of its file, (b) a
 // confident stage-1 screen on a low/medium finding in a changed file, or (c) a
 // stage-2 "fixed/high" verdict whose evidence passes the gate in verdict.mjs.
 //
@@ -19,6 +23,11 @@ import { createLlm } from './llm.mjs'
 import { createJev } from './jev.mjs'
 import { judge } from './verdict.mjs'
 import { runSweep, summary } from './sweep.mjs'
+import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { agentEnv, runAgent } from './agent.mjs'
+import { checkoutHead, githubAuthHeader } from './checkout.mjs'
+import { conversationSummary, runConversations } from './converse.mjs'
 
 const log = (msg) => console.log(`[verdict-sweeper] ${msg}`)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -42,9 +51,10 @@ const github = createGithub({
 const complete = createLlm({ url: cfg.llmUrl, token: cfg.llmToken, model: cfg.llmModel, timeoutMs: cfg.llmTimeoutMs, sleep })
 const screenFile = createJev({ url: cfg.jevUrl, token: cfg.jevToken, model: cfg.jevModel, timeoutMs: cfg.jevTimeoutMs, sleep })
 
+const startedAt = Date.now()
 try {
   const outcome = await runSweep({
-    cfg, github, screenFile, sleep, log,
+    cfg, github, screenFile, sleep, log, now: Date.now,
     judge: (args) => judge({ complete, ...args }),
   })
   // Note: dry-run cannot validate resolveReviewThread permissions. On first enabling
@@ -53,4 +63,30 @@ try {
   log(summary(outcome, cfg.dryRun))
 } catch (e) {
   fatal(e.message)
+}
+
+if (cfg.conversationsActive) {
+  const installed = spawnSync('opencode', ['--version'], { encoding: 'utf8' })
+  if (installed.status !== 0) {
+    log('conversation pass skipped: opencode is not installed')
+  } else {
+    let co
+    try {
+      co = await checkoutHead({ url: `https://github.com/${cfg.repo}.git`, sha: cfg.headSha, authHeader: githubAuthHeader(cfg.githubToken) })
+      const env = agentEnv({
+        configJson: readFileSync(new URL('../agent/verdict-judge.json', import.meta.url), 'utf8'),
+        apiKey: cfg.llmToken,
+      })
+      const outcome = await runConversations({
+        cfg, github, sleep, log, now: Date.now, startedAt,
+        agent: ({ prompt, session }) => runAgent({ dir: co.dir, prompt, session, timeoutMs: cfg.agentTimeoutMs, env }),
+      })
+      log(conversationSummary(outcome, cfg.dryRun))
+    } catch (e) {
+      co?.cleanup() // fatal() exits the process: a finally would not run
+      co = null
+      fatal(`conversation pass: ${e.message}`)
+    }
+    co?.cleanup()
+  }
 }

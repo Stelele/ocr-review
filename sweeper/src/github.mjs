@@ -223,5 +223,16 @@ export function createGithub({ token, repo, fetchImpl = fetch, sleep, log, timeo
     return data.resolveReviewThread.thread.isResolved
   }
 
-  return { gql, rest, treeAt, fetchBlob, compareToHead, prHead, listThreads, resolveThread }
+  async function replyToThread(id, body) {
+    await gql(
+      `mutation($id: ID!, $body: String!) {
+        addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $id, body: $body }) {
+          comment { id }
+        }
+      }`,
+      { id, body },
+    )
+  }
+
+  return { gql, rest, treeAt, fetchBlob, compareToHead, prHead, listThreads, resolveThread, replyToThread }
 }

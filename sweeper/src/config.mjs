@@ -60,6 +60,22 @@ export function loadConfig(env, argv = []) {
     jevPaceMs: 400,
   }
 
+  // --- conversation pass: human-replied OCR threads, checked by the read-only agent ---
+  cfg.conversations = !SCREEN_OFF_VALUES.has((env.VERDICT_CONVERSATIONS || '').trim().toLowerCase())
+  const maxConvRaw = Number(env.VERDICT_MAX_CONVERSATIONS || 10)
+  cfg.maxConversations = numberOr(maxConvRaw, 10, (n) => n > 0)
+  if (maxConvRaw !== cfg.maxConversations) {
+    notes.push(`VERDICT_MAX_CONVERSATIONS="${env.VERDICT_MAX_CONVERSATIONS}" is not a positive number; using default ${cfg.maxConversations}`)
+  }
+  // The agent authenticates to OpenCode Go with OCR_LLM_TOKEN: only when that token is
+  // an OpenCode credential. Without a key OpenCode still answers on an anonymous tier,
+  // so an empty key disables the pass rather than silently using another model.
+  cfg.conversationsActive = cfg.conversations && !!cfg.llmToken && isOpencodeHost(cfg.llmUrl)
+  cfg.agentTimeoutMs = 300000
+  if (cfg.conversations && !cfg.conversationsActive) {
+    notes.push('conversation pass disabled for this run (no OCR_LLM_TOKEN, or OCR_LLM_URL is not an opencode host)')
+  }
+
   const maxThreadsRaw = Number(env.VERDICT_MAX_THREADS || 25)
   const delayRaw = Number(env.VERDICT_DELAY_MS || 800)
   const budgetRaw = Number(env.VERDICT_WALL_BUDGET_MIN || 25)

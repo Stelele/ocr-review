@@ -37,8 +37,10 @@ export function fakeGithub({ head, base, reviewed = base, threads, headSha = 'HE
   const trees = new Map([[headSha, head.tree], [mergeBase, base.tree], ['REVIEWED', reviewed.tree]])
   const blobs = new Map([...head.blobs, ...base.blobs, ...reviewed.blobs])
   const resolved = []
+  const replies = []
   return {
     resolved,
+    replies,
     async listThreads() { return { threads, total: threads.length } },
     async treeAt(sha) {
       if (!trees.has(sha)) throw new Error(`no tree ${sha}`)
@@ -54,6 +56,7 @@ export function fakeGithub({ head, base, reviewed = base, threads, headSha = 'HE
     },
     async prHead() { return currentHead },
     async resolveThread(id) { resolved.push(id); return true },
+    async replyToThread(id, body) { replies.push({ id, body }) },
   }
 }
 
