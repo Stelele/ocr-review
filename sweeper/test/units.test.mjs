@@ -179,3 +179,30 @@ test('jev client retries a network error, then succeeds', async () => {
   assert.deepEqual(await screen('code', {}), { answers: {} })
   assert.equal(calls, 2)
 })
+
+test('config: conversations on by default with an opencode key, cap 10, opt-out', () => {
+  const { cfg } = loadConfig(ENV)
+  assert.equal(cfg.conversationsActive, true)
+  assert.equal(cfg.maxConversations, 10)
+  assert.equal(loadConfig({ ...ENV, VERDICT_CONVERSATIONS: 'false' }).cfg.conversationsActive, false)
+  assert.equal(loadConfig({ ...ENV, VERDICT_MAX_CONVERSATIONS: '3' }).cfg.maxConversations, 3)
+})
+
+test('config: conversations never send the key to a non-opencode provider', () => {
+  const r = loadConfig({ ...ENV, OCR_LLM_URL: 'https://api.example.com/v1' })
+  assert.equal(r.cfg.conversationsActive, false)
+  assert.ok(r.notes.some((n) => /conversation pass disabled/.test(n)))
+})
+
+test('github.replyToThread posts a thread reply through GraphQL', async () => {
+  const { createGithub } = await import('../src/github.mjs')
+  const seen = []
+  const fetchImpl = async (url, init) => {
+    seen.push(JSON.parse(init.body))
+    return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ data: { addPullRequestReviewThreadReply: { comment: { id: 'c1' } } } }) }
+  }
+  const gh = createGithub({ token: 't', repo: 'o/r', fetchImpl, sleep: async () => {}, log: () => {} })
+  await gh.replyToThread('T1', 'hello')
+  assert.match(seen[0].query, /addPullRequestReviewThreadReply/)
+  assert.deepEqual(seen[0].variables, { id: 'T1', body: 'hello' })
+})

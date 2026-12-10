@@ -88,3 +88,30 @@ Tried and dropped: accepting "the flagged code is gone" as evidence (caught 3 mo
 fixes, but code moved to another file and rewritten looked the same: a false resolve on
 hotspot-cafe-config#9), and requiring most quoted lines to be new (removed the
 frappe-pesepay#9 false resolve, lost 9 real fixes).
+
+## Conversation replay (human-replied threads)
+
+`node eval/converse-replay.mjs [--only fixed,not_fixed] [--limit N] [--concurrency 3]`
+runs the conversation pass (`sweeper/src/converse.mjs`) with the real agent on every
+labeled thread, using its author's real reply, against real commits (the gate reads files
+from the clones under `eval/data/repos`). Nothing is posted. Report:
+`eval/data/converse-replay.json`.
+
+| Case | Claim judged | n | accept | pushback | unclear | gate rejected |
+|---|---|---|---|---|---|---|
+| `fixed` | true "Fixed in <sha>", at the fix commit | 76 | **69 (91%)** | 0 | 0 | 7 |
+| `still_present` | the same reply, at the reviewed commit (false) | 64 | 2* | **59 (92%)** | 0 | 3 |
+| `not_fixed` | the author's decline | 39 | 31 (79%) | **5 (13%)** | 1 | 2 |
+
+\* Both are declines with a reason plus "Addressed in <sha>" (erpnext-dashboard#6); the
+dataset labels them fix claims because of the sha. The agent read them as declines and
+accepted on code that holds at that commit: correct, not false resolves.
+
+The 5 pushed-back declines are the cost: three dispute the same claim (that EF Core on
+SQLite cannot order by a `DateTimeOffset` column) by quoting `OutboxDispatcher`, which
+already does it server-side; one quotes a test fixture that contradicts the stated
+reason; one says a reason covers one form but not the other. Each is one reply; the
+human's answer settles the thread. Gate rejections are quotes the agent did not copy
+verbatim: those threads stay open (fail-closed).
+
+Measured 2026-12-10 with glm-5.3 (OpenCode Go), agent `sweeper/agent/verdict-judge.json`.
