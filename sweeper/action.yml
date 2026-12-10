@@ -1,6 +1,8 @@
 name: ocr verdict sweeper
 description: >
   Resolve OpenCodeReview threads whose finding no longer holds in the PR head code.
+  Then checks human replies on OCR threads with a read-only OpenCode agent: verifies
+  the claim and resolves, or pushes back (two turns at most), and settles.
   Configured through the step's environment (see sweeper/src/config.mjs and the
   reusable workflow in .github/workflows/ocr-review.yml).
 runs:

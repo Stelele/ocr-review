@@ -125,6 +125,25 @@ jobs:
           # inline comments stay focused on actionable findings.
           route_severity_below: "low"
           route_categories: "style,documentation,other"
+      - name: Install OpenCode for the sweeper's conversation pass
+        # The conversation pass (below) runs a read-only OpenCode agent. Pinned
+        # release tarball, checked against its sha256; nothing from npm. If this
+        # step fails the sweeper logs "opencode is not installed" and skips only
+        # the conversation pass.
+        if: github.event.pull_request.head.repo.full_name == github.repository && vars.VERDICT_CONVERSATIONS != 'false'
+        continue-on-error: true
+        env:
+          OPENCODE_VERSION: 2.4.3
+          OPENCODE_SHA256: 1bf509e8055b00693bf14d1623fd74712a7c6c107565e2acf38044944e7535d7
+        run: |
+          set -eu
+          dir="$RUNNER_TEMP/opencode"
+          mkdir -p "$dir"
+          curl -fsSL --retry 3 -o "$dir/oc.tgz" "https://github.com/anomalyco/opencode/releases/download/v${OPENCODE_VERSION}/opencode-linux-x64.tar.gz"
+          echo "${OPENCODE_SHA256}  $dir/oc.tgz" | sha256sum -c -
+          tar -xzf "$dir/oc.tgz" -C "$dir"
+          rm "$dir/oc.tgz"
+          echo "$dir" >> "$GITHUB_PATH"
       - name: Resolve findings fixed in the head code (verdict sweeper)
         uses: Stelele/ocr-review/sweeper@main
         # resolve_outdated above only resolves threads whose lines LEFT the diff;
@@ -155,7 +174,16 @@ jobs:
         #   either stage: nothing was fixed in it. Measured with eval/replay.mjs
         #   on 179 labeled threads; see eval/README.md.
         #
-        # Fail-closed: human-replied threads (including replies beyond the first
+        # Conversation pass (ON by default; VERDICT_CONVERSATIONS=false opts a
+        # repo out): OCR threads a human replied to are checked by a read-only
+        # OpenCode agent in a shallow checkout of the head. A verified "fixed" or
+        # a well-founded decline is resolved with a note; a claim the code
+        # contradicts gets a pushback reply quoting it (at most two turns); the
+        # human's answer to the second settles it and the thread is resolved.
+        # Every quote is checked by code before anything is posted. At most
+        # VERDICT_MAX_CONVERSATIONS (default 10) agent runs per sweep.
+        #
+        # Fail-closed in the first pass: human-replied threads (including replies beyond the first
         # 100 comments or a hasNextPage), non-OCR threads, low confidence,
         # unclear verdicts, evidence mismatches, a moved PR head, a truncated
         # base tree, any Jev or LLM error (screen failures and per-candidate
@@ -200,6 +228,8 @@ jobs:
           VERDICT_JEV_SCREEN: ${{ vars.VERDICT_JEV_SCREEN }}
           VERDICT_JEV_RESOLVE_BELOW: ${{ vars.VERDICT_JEV_RESOLVE_BELOW }}
           VERDICT_JEV_PRESENT_ABOVE: ${{ vars.VERDICT_JEV_PRESENT_ABOVE }}
+          VERDICT_CONVERSATIONS: ${{ vars.VERDICT_CONVERSATIONS }}
+          VERDICT_MAX_CONVERSATIONS: ${{ vars.VERDICT_MAX_CONVERSATIONS }}
           JEV_MODEL: ${{ vars.JEV_MODEL }}
           # JEV_TOKEN is deliberately NOT mapped to OCR_LLM_TOKEN: the sweeper
           # falls back to OCR_LLM_TOKEN itself (the OpenCode key serves both

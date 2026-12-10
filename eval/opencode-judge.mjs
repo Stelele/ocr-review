@@ -16,11 +16,11 @@ import { agentEnv, runAgent } from '../sweeper/src/agent.mjs'
 const ROOT = resolve('eval/data')
 const MAX_PATCH_CHARS = 15000
 
-function git(repoDir, ...args) {
+export function git(repoDir, ...args) {
   return execFileSync('git', ['-C', repoDir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 })
 }
 
-function ensureCommit(repoDir, sha) {
+export function ensureCommit(repoDir, sha) {
   try {
     git(repoDir, 'cat-file', '-e', `${sha}^{commit}`)
   } catch {
@@ -29,7 +29,7 @@ function ensureCommit(repoDir, sha) {
 }
 
 const worktrees = new Map()
-function worktree(repo, sha) {
+export function worktree(repo, sha) {
   const key = `${repo}@${sha}`
   if (!worktrees.has(key)) {
     const repoDir = join(ROOT, 'repos', repo.replace('/', '__'))

@@ -15,8 +15,8 @@
 //                             [--limit N] [--concurrency 4] [--out eval/data/replay-<judge>.json]
 // Auth:  ~/.opencodereview/config.json (custom_providers.go), or OCR_LLM_URL/OCR_LLM_TOKEN.
 
-import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { cached, keyOf } from './cache.mjs'
 import { homedir } from 'node:os'
 import { parseArgs } from 'node:util'
 import { runSweep } from '../sweeper/src/sweep.mjs'
@@ -43,17 +43,6 @@ function credentials() {
   }
   const go = JSON.parse(readFileSync(`${homedir()}/.opencodereview/config.json`, 'utf8')).custom_providers.go
   return { url: go.url.replace(/\/+$/, ''), token: go.api_key }
-}
-
-const CACHE = 'eval/data/cache'
-mkdirSync(CACHE, { recursive: true })
-const keyOf = (...parts) => createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 32)
-async function cached(key, fn) {
-  const file = `${CACHE}/${key}.json`
-  if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'))
-  const value = await fn()
-  writeFileSync(file, JSON.stringify(value))
-  return value
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
