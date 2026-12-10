@@ -16,7 +16,7 @@ export function agentEnv({ configJson, apiKey }) {
   }
 }
 
-export function runAgent({ dir, prompt, session = null, timeoutMs, env, bin = 'opencode' }) {
+export function runAgent({ dir, prompt, session = null, timeoutMs, env, bin = 'opencode', killGraceMs = 5000 }) {
   const args = ['run', '--standalone', '--archived', '--format', 'json']
   if (session) args.push('--session', session)
   args.push('--agent', 'verdict-judge', prompt)
@@ -27,17 +27,24 @@ export function runAgent({ dir, prompt, session = null, timeoutMs, env, bin = 'o
     let err = ''
     child.stdout.on('data', (d) => (out += d))
     child.stderr.on('data', (d) => (err = (err + d).slice(-2000)))
-    const timer = setTimeout(() => child.kill('SIGTERM'), timeoutMs)
-    child.on('error', (e) => { clearTimeout(timer); fail(e) })
-    child.on('close', (code) => {
-      clearTimeout(timer)
+    // SIGTERM, then SIGKILL after a grace period, then give up waiting for 'close':
+    // a child that ignores signals must not hang the pass.
+    let settled = false
+    const timers = [
+      setTimeout(() => child.kill('SIGTERM'), timeoutMs),
+      setTimeout(() => child.kill('SIGKILL'), timeoutMs + killGraceMs),
+      setTimeout(() => finish(() => fail(new Error(`opencode timed out after ${timeoutMs} ms`))), timeoutMs + 2 * killGraceMs),
+    ]
+    const finish = (fn) => { if (settled) return; settled = true; timers.forEach(clearTimeout); fn() }
+    child.on('error', (e) => finish(() => fail(e)))
+    child.on('close', (code) => finish(() => {
       const events = out.split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)] } catch { return [] } })
       const texts = events.filter((e) => e.type === 'text' && typeof e.part?.text === 'string').map((e) => e.part.text)
       const tools = events.filter((e) => e.type === 'tool_use').map((e) => `${e.part.tool} ${e.part.state?.input?.path || e.part.state?.input?.pattern || ''}`.trim())
       const tokens = events.filter((e) => e.type === 'step_finish').reduce((s, e) => s + (e.part.tokens?.input || 0) + (e.part.tokens?.output || 0) + (e.part.tokens?.reasoning || 0), 0)
       if (texts.length === 0) return fail(new Error(`opencode gave no answer (exit ${code}): ${err.trim().slice(-300)}`))
       done({ final: texts[texts.length - 1], tools, tokens, session: events.find((e) => e.sessionID)?.sessionID ?? null })
-    })
+    }))
   })
 }
 

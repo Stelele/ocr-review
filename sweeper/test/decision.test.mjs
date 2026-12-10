@@ -69,3 +69,7 @@ test('parseDecision: a regex quote with an invalid JSON escape keeps its backsla
 test('parseDecision: a stray backslash before a raw newline', () => {
   assert.equal(parseDecision('{"decision": "pushback", "evidence": "a \\\n b"}').evidence, 'a \\\n b')
 })
+
+test('lineOf: a quote that starts mid-line gives that line, not 0', () => {
+  assert.equal(lineOf(FILES['a.js'], 'escapeRegex(input)\n  return find(q)'), 2)
+})

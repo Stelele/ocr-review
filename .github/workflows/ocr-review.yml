@@ -140,9 +140,13 @@ jobs:
           dir="$RUNNER_TEMP/opencode"
           mkdir -p "$dir"
           curl -fsSL --retry 3 -o "$dir/oc.tgz" "https://github.com/anomalyco/opencode/releases/download/v${OPENCODE_VERSION}/opencode-linux-x64.tar.gz"
-          echo "${OPENCODE_SHA256}  $dir/oc.tgz" | sha256sum -c -
+          if ! echo "${OPENCODE_SHA256}  $dir/oc.tgz" | sha256sum -c --quiet -; then
+            echo "::warning::OpenCode ${OPENCODE_VERSION} tarball failed its sha256 check; the conversation pass is skipped"
+            exit 1
+          fi
           tar -xzf "$dir/oc.tgz" -C "$dir"
           rm "$dir/oc.tgz"
+          "$dir/opencode" --version
           echo "$dir" >> "$GITHUB_PATH"
       - name: Resolve findings fixed in the head code (verdict sweeper)
         uses: Stelele/ocr-review/sweeper@main

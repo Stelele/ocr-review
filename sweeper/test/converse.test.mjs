@@ -108,3 +108,18 @@ test('more bot turns than the cap: the rest are deferred', async () => {
   assert.equal(calls.length, 2)
   assert.equal(out.deferred, 1)
 })
+
+test('an accept without a claim acts on nothing', async () => {
+  const { github, run } = setup({ threads: [thread('t1', [human('Fixed')])], decisions: [{ ...accept, claim: undefined }] })
+  const out = await run()
+  assert.deepEqual(github.resolved, [])
+  assert.equal(out.failures, 1)
+})
+
+test('wall budget spent: the rest are deferred without a model call', async () => {
+  const github = fakeGithub({ head: repoState(HEAD), base: repoState(OLD), threads: [thread('a', [human('Fixed')])] })
+  let calls = 0
+  const out = await runConversations({ cfg: baseCfg({ maxConversations: 10 }), github, agent: async () => { calls++ }, sleep: async () => {}, log: () => {}, now: () => 26 * 60000, startedAt: 0 })
+  assert.equal(calls, 0)
+  assert.equal(out.deferred, 1)
+})

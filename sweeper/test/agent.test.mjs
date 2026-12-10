@@ -49,3 +49,8 @@ test('buildConversationPrompt labels every speaker and the turn', () => {
   assert.match(p, /turn 2 of 2/)
   assert.ok(!p.includes('ocr-sweeper:turn'))
 })
+
+test('runAgent settles when the child ignores SIGTERM', async () => {
+  const stubborn = fileURLToPath(new URL('./fixtures/stubborn-opencode.mjs', import.meta.url))
+  await assert.rejects(runAgent({ dir: tmpdir(), prompt: 'hi', timeoutMs: 200, killGraceMs: 300, env: {}, bin: stubborn }), /timed out|no answer/)
+})

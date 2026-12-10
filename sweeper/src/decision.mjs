@@ -36,15 +36,16 @@ export function parseDecision(text) {
   }
 }
 
-// 1-based line where the (whitespace-insensitive) quote starts; 0 when absent.
+// 1-based line where the (whitespace-insensitive) quote starts, even mid-line: the
+// last line whose suffix of the file still contains it. 0 when absent.
 export function lineOf(content, quote) {
   const target = squash(quote)
   const lines = content.split('\n')
-  for (let i = 0; i < lines.length; i++) {
-    if (squash(lines.slice(i).join('\n')).startsWith(target)) return i + 1
-    if (!squash(lines.slice(i).join('\n')).includes(target)) return 0
+  if (!squash(content).includes(target)) return 0
+  for (let i = 1; i < lines.length; i++) {
+    if (!squash(lines.slice(i).join('\n')).includes(target)) return i
   }
-  return 0
+  return lines.length
 }
 
 // Code, not the model, decides whether a decision may act. Every acting decision must
@@ -54,6 +55,8 @@ export function lineOf(content, quote) {
 export async function gateDecision({ d, finding, readHead, loadBase, loadReviewed }) {
   const path = d.evidencePath ? posix.normalize(d.evidencePath.replace(/^\.\//, '')) : null
   if (!path) throw new Error('decision names no evidence file')
+  // An accept must say what it accepts: a missing claim would skip the fix gate below.
+  if (d.decision === 'accept' && !d.claim) throw new Error('accept without a claim (fixed or declined)')
   if (posix.isAbsolute(path) || path === '..' || path.startsWith('../')) throw new Error(`evidence path escapes the repo: ${d.evidencePath}`)
   const content = await readHead(path)
   if (typeof content !== 'string') throw new Error(`evidence file not found at head: ${path}`)

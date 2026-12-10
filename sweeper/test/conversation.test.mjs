@@ -60,3 +60,9 @@ test('selectConversations returns human-replied OCR threads with the conversatio
   assert.equal(c.finding, 'The finding.')
   assert.deepEqual(c.conversation.map((m) => [m.who, m.turn ?? null]), [['ocr', null], ['human', null], ['bot', 1], ['human', null]])
 })
+
+test('a further page of comments: skip', () => {
+  const paged = thread(human())
+  paged.comments.pageInfo.hasNextPage = true
+  assert.equal(conversationState(paged).state, 'skip')
+})
