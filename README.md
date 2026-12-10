@@ -7,7 +7,7 @@ on pull requests, with the account-wide tuned configuration:
 - `incremental` — never re-posts a finding whose (path, line) already has a bot comment
 - `checkpoint_range` — the next push reviews only what changed since the last reviewed head
 - `resolve_outdated` — auto-resolves the bot's own stale threads (caller must grant `contents: write`)
-- `verdict sweeper` (inlined in the workflow as `SWEEPER_SCRIPT`) — after the review, each
+- `verdict sweeper` (a JavaScript action in [`sweeper/`](sweeper/), called by the workflow) — after the review, each
   unresolved OCR-owned thread is judged against the **current head version of the file**
   (fetched via the git trees API, so existence is verified and paths never hit
   URL-encoding edge cases); threads whose finding no longer holds are resolved on a
@@ -62,3 +62,27 @@ gh api repos/alibaba/open-code-review/releases/latest --jq .target_commitish
 ```
 
 then update the `uses:` SHA below, push a PR, and confirm a green self-run here.
+
+## Working on the verdict sweeper
+
+The sweeper is plain Node (no dependencies) in `sweeper/src/`:
+
+| File | What it holds |
+|---|---|
+| `config.mjs` | environment → config, with the notes and fatal errors |
+| `threads.mjs` | which threads are OCR-owned candidates (pure) |
+| `files.mjs` | which files may be judged (pure) |
+| `jev.mjs` | stage 1: the Noul screen request and its bands |
+| `verdict.mjs` | stage 2: prompt, response parsing and the evidence gate (pure) |
+| `llm.mjs`, `github.mjs` | network calls, with retries |
+| `sweep.mjs` | the run itself; every dependency is injected |
+| `main.mjs` | wiring for the action |
+
+```sh
+npm test                                   # unit tests, no network
+VERDICT_DRY_RUN=true node sweeper/src/main.mjs   # a live dry run; needs the OCR_* env (see config.mjs)
+```
+
+The workflow references the action at `@main`, so a change to `sweeper/` takes effect
+for every caller when it merges. Run the replay (below) before merging a change to a
+prompt or a gate.

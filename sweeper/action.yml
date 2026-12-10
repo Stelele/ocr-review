@@ -1,0 +1,8 @@
+name: ocr verdict sweeper
+description: >
+  Resolve OpenCodeReview threads whose finding no longer holds in the PR head code.
+  Configured through the step's environment (see sweeper/src/config.mjs and the
+  reusable workflow in .github/workflows/ocr-review.yml).
+runs:
+  using: node24
+  main: src/main.mjs
