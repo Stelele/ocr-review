@@ -39,14 +39,24 @@ export function buildPrompt({ finding, path, content, diffHunk = null, patch = n
 
 // Models copy tab-indented code into the evidence string with literal tabs and
 // newlines, which JSON forbids (replay: 13 of 331 responses, each a real fix lost).
-// Escape raw control characters that sit INSIDE string literals; leave the rest.
+// Escape raw control characters that sit INSIDE string literals, and backslashes that
+// start no valid JSON escape; leave the rest.
+const VALID_ESCAPE = /^["\\/bfnrtu]$/
 export function escapeControlInStrings(text) {
   let out = ''
   let inString = false
   for (let i = 0; i < text.length; i++) {
     const ch = text[i]
     if (inString) {
-      if (ch === '\\') { out += ch + (text[i + 1] ?? ''); i++; continue }
+      if (ch === '\\') {
+        const next = text[i + 1] ?? ''
+        // `\]` and the like (regex quotes) are not JSON escapes: keep the backslash
+        // literal and let the next character be read normally.
+        if (!VALID_ESCAPE.test(next)) { out += '\\\\'; continue }
+        out += ch + next
+        i++
+        continue
+      }
       if (ch === '"') inString = false
       else if (ch === '\n') { out += '\\n'; continue }
       else if (ch === '\r') { out += '\\r'; continue }

@@ -60,3 +60,12 @@ test('parseDecision: prose first, raw tabs in the quote, later object wins', () 
   assert.deepEqual(parseDecision(text), { decision: 'pushback', claim: 'fixed', evidencePath: 'a.js', evidence: '\treturn find(q)', reply: 'Not yet.' })
   assert.throws(() => parseDecision('no json'), /no parseable decision/)
 })
+
+test('parseDecision: a regex quote with an invalid JSON escape keeps its backslash', () => {
+  const text = '{"decision": "accept", "claim": "fixed", "evidence_path": "a.js", "evidence": "x.replace(/[.*+?^${}()|[\\]\\\\]/g, \\"\\\\$&\\")", "reply": "ok"}'
+  assert.equal(parseDecision(text).evidence, 'x.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&")')
+})
+
+test('parseDecision: a stray backslash before a raw newline', () => {
+  assert.equal(parseDecision('{"decision": "pushback", "evidence": "a \\\n b"}').evidence, 'a \\\n b')
+})

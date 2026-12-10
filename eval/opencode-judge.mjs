@@ -7,13 +7,13 @@
 // Eval-only. Needs the dataset repos cloned under eval/data/repos (see eval/README.md)
 // and `opencode` logged in to the OpenCode Go provider.
 
-import { execFileSync, spawn } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, join, normalize, resolve } from 'node:path'
 import { checkEvidence, extractVerdictJson, normalizeVerdict } from '../sweeper/src/verdict.mjs'
+import { agentEnv, runAgent } from '../sweeper/src/agent.mjs'
 
 const ROOT = resolve('eval/data')
-const CONFIG_HOME = join(ROOT, 'oc-home')
 const MAX_PATCH_CHARS = 15000
 
 function git(repoDir, ...args) {
@@ -63,48 +63,23 @@ function message({ finding, path, diffHunk, patch }) {
   return parts.join('\n\n')
 }
 
-function runAgent(dir, text, timeoutMs, session = null) {
-  const args = ['run', '--standalone', '--archived', '--format', 'json', '--agent', 'verdict-judge']
-  if (session) args.push('--session', session)
-  return new Promise((done, fail) => {
-    const child = spawn('opencode', [...args, text], {
-      cwd: dir,
-      env: { ...process.env, XDG_CONFIG_HOME: CONFIG_HOME },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
-    let out = ''
-    child.stdout.on('data', (d) => (out += d))
-    const timer = setTimeout(() => child.kill('SIGTERM'), timeoutMs)
-    child.on('error', (e) => { clearTimeout(timer); fail(e) })
-    child.on('close', (code) => {
-      clearTimeout(timer)
-      const events = out.trim().split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean)
-      const texts = events.filter((e) => e.type === 'text').map((e) => e.part.text)
-      const tools = events.filter((e) => e.type === 'tool_use').map((e) => `${e.part.tool} ${e.part.state?.input?.path || e.part.state?.input?.pattern || ''}`)
-      const tokens = events.filter((e) => e.type === 'step_finish').reduce((s, e) => s + (e.part.tokens?.input || 0) + (e.part.tokens?.output || 0) + (e.part.tokens?.reasoning || 0), 0)
-      if (texts.length === 0) return fail(new Error(`opencode produced no answer (exit ${code})`))
-      done({ final: texts[texts.length - 1], tools, tokens, session: events[0]?.sessionID ?? null })
-    })
-  })
-}
-
 export function opencodeJudge({ cached, keyOf, timeoutMs = 600000 }) {
-  mkdirSync(join(CONFIG_HOME, 'opencode'), { recursive: true })
-  cpSync('eval/opencode/opencode.json', join(CONFIG_HOME, 'opencode', 'opencode.json'))
   const agentConfig = readFileSync('eval/opencode/opencode.json', 'utf8')
+  // Auth comes from the local `opencode` login (~/.local/share/opencode) unless set here.
+  const env = agentEnv({ configJson: agentConfig, apiKey: process.env.OPENCODE_API_KEY })
 
   return async ({ finding, path, content, diffHunk, patch, loadBase, loadReviewed, repo, sha, mergeBase, reviewedSha }) => {
     const { dir, repoDir } = worktree(repo, sha)
     const text = message({ finding, path, diffHunk, patch })
     const run = await cached(keyOf('opencode', agentConfig, repo, sha, text), async () => {
-      const first = await runAgent(dir, text, timeoutMs)
+      const first = await runAgent({ dir, prompt: text, timeoutMs, env })
       try {
         extractVerdictJson(first.final)
         return first
       } catch {
         // The agent sometimes ends on prose. Ask once, in the same session, for the JSON.
         if (!first.session) throw new Error('opencode answered without a parseable verdict and no session to follow up')
-        const again = await runAgent(dir, 'Reply now with ONLY the JSON object described in your instructions, nothing else.', timeoutMs, first.session)
+        const again = await runAgent({ dir, prompt: 'Reply now with ONLY the JSON object described in your instructions, nothing else.', session: first.session, timeoutMs, env })
         return { ...again, tools: [...first.tools, ...again.tools], tokens: first.tokens + again.tokens, followup: true }
       }
     })
