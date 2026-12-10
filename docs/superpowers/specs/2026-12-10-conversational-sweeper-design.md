@@ -114,9 +114,14 @@ owner's real follow-up where one exists.
 
 - How the job gets a checkout of the head commit for the agent (the OCR action's
   workspace, or a fetch into a temporary worktree), and cleanup on self-hosted runners.
-- Installing OpenCode v2 in the pinned `node:24` container (the npm `opencode-ai`
-  package is at 1.19.6; local is v2.4.3 — confirm which ships the `agents` config and
-  `run --format json`), and authenticating it to OpenCode Go with `OCR_LLM_TOKEN`
-  without writing the token to the workspace.
+- Installing OpenCode v2 in the pinned `node:24` container — **settled by the spike
+  (plan Task 4):** download `opencode-linux-x64.tar.gz` from the anomalyco/opencode
+  v2.4.3 release, check sha256 `1bf509e8055b00693bf14d1623fd74712a7c6c107565e2acf38044944e7535d7`,
+  untar to a temp dir on PATH. The npm `opencode-ai` package is v1 and is not used.
+- Authenticating it — **settled:** the agent config goes in `OPENCODE_CONFIG_CONTENT` and
+  the OpenCode Go key in `OPENCODE_API_KEY` (from `OCR_LLM_TOKEN`), both process env only;
+  nothing is written to disk. In a clean container a wrong key fails the run (exit 1), but
+  **no key still gets answers** at zero cost (an anonymous tier), so the sweeper refuses to
+  run the conversation pass when the key is empty instead of falling back silently.
 - Prompt wording; reply tone (short, specific, no apology).
 - The ADR: a board post superseding the "human engagement always wins" rule of ADR 0056.
