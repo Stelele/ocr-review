@@ -13,10 +13,18 @@ on pull requests, with the account-wide tuned configuration:
   URL-encoding edge cases); threads whose finding no longer holds are resolved on a
   confident "fixed" whose **evidence quote is verified verbatim against the head file**.
   Catches in-place fixes, which never become `outdated` and so are invisible to
-  `resolve_outdated`. Fail-closed: human-replied threads, non-OCR threads, low-confidence
-  and unclear verdicts are all left alone. One cheap LLM call per lingering thread. The
+  `resolve_outdated`. Fail-closed: non-OCR threads, low-confidence and unclear verdicts
+  are left alone. One cheap LLM call per lingering thread. The
   step is `continue-on-error` and **skipped for fork PRs** (fork file content is
   attacker-controlled input to the verdict LLM).
+- `conversation pass` (**on by default**; `VERDICT_CONVERSATIONS=false` opts a repo out,
+  `VERDICT_MAX_CONVERSATIONS` caps agent runs per sweep, default 10) — OCR threads a
+  human replied to are checked by a **read-only OpenCode agent** (read/grep/glob/list
+  only) in a shallow checkout of the head. A verified "fixed in …" or a well-founded
+  decline is resolved with a note; a claim the code contradicts gets a pushback reply
+  that quotes the code (two turns at most); the human's answer to the second settles
+  it and the thread is resolved. Every quote is checked by code against the real file
+  before anything is posted.
 - `two-stage gate` (**on by default**; a repo opts out by setting the `VERDICT_JEV_SCREEN`
   variable to `"false"`) —
   stage 1 screens every unresolved thread with a **calibrated Noul** (`jev-1.13-free` via
@@ -76,6 +84,10 @@ The sweeper is plain Node (no dependencies) in `sweeper/src/`:
 | `verdict.mjs` | stage 2: prompt, response parsing and the evidence gate (pure) |
 | `llm.mjs`, `github.mjs` | network calls, with retries |
 | `sweep.mjs` | the run itself; every dependency is injected |
+| `conversation.mjs` | whose turn it is on a human-replied thread (pure) |
+| `decision.mjs` | the agent's decision: parse, gate against the code, format replies (pure) |
+| `agent.mjs`, `checkout.mjs` | running the OpenCode agent, and its checkout of the head |
+| `converse.mjs` | the conversation pass; every dependency is injected |
 | `main.mjs` | wiring for the action |
 
 ```sh
