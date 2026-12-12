@@ -52,17 +52,22 @@ const complete = createLlm({ url: cfg.llmUrl, token: cfg.llmToken, model: cfg.ll
 const screenFile = createJev({ url: cfg.jevUrl, token: cfg.jevToken, model: cfg.jevModel, timeoutMs: cfg.jevTimeoutMs, sleep })
 
 const startedAt = Date.now()
-try {
-  const outcome = await runSweep({
-    cfg, github, screenFile, sleep, log, now: Date.now,
-    judge: (args) => judge({ complete, ...args }),
-  })
-  // Note: dry-run cannot validate resolveReviewThread permissions. On first enabling
-  // the sweeper on a repo, watch the first real run's `resolved=` /
-  // `already_resolved=` counters to confirm contents:write allows the mutation.
-  log(summary(outcome, cfg.dryRun))
-} catch (e) {
-  fatal(e.message)
+// A reply changes no code, so a reply-triggered run skips the first pass.
+if (cfg.onlyCommentId) {
+  log(`reply-triggered run: judging only the thread holding comment ${cfg.onlyCommentId}; first pass skipped`)
+} else {
+  try {
+    const outcome = await runSweep({
+      cfg, github, screenFile, sleep, log, now: Date.now,
+      judge: (args) => judge({ complete, ...args }),
+    })
+    // Note: dry-run cannot validate resolveReviewThread permissions. On first enabling
+    // the sweeper on a repo, watch the first real run's `resolved=` /
+    // `already_resolved=` counters to confirm contents:write allows the mutation.
+    log(summary(outcome, cfg.dryRun))
+  } catch (e) {
+    fatal(e.message)
+  }
 }
 
 if (cfg.conversationsActive) {

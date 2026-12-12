@@ -24,7 +24,9 @@ on pull requests, with the account-wide tuned configuration:
   decline is resolved with a note; a claim the code contradicts gets a pushback reply
   that quotes the code (two turns at most); the human's answer to the second settles
   it and the thread is resolved. Every quote is checked by code against the real file
-  before anything is posted.
+  before anything is posted. A reply starts its own short run (the dispatcher's
+  `pull_request_review_comment` trigger) that judges just that thread, so the answer
+  comes in minutes instead of on the next push; it skips the review and the first pass.
 - `two-stage gate` (**on by default**; a repo opts out by setting the `VERDICT_JEV_SCREEN`
   variable to `"false"`) —
   stage 1 screens every unresolved thread with a **calibrated Noul** (`jev-1.13-free` via
@@ -51,6 +53,9 @@ name: ocr-review
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+  # a reply in a review thread: the bot judges that thread within minutes
+  pull_request_review_comment:
+    types: [created]
 
 permissions:
   contents: write   # resolve_outdated needs it
