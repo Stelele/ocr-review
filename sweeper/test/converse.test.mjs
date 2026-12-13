@@ -123,3 +123,30 @@ test('wall budget spent: the rest are deferred without a model call', async () =
   assert.equal(calls, 0)
   assert.equal(out.deferred, 1)
 })
+
+test('a reply-triggered run judges only the thread that holds the reply', async () => {
+  const { github, calls, run } = setup({
+    threads: [
+      ocrThread({ id: 't1', path: 'a.js', finding: 'input reaches find() unescaped', rootId: 100, replies: [human('Fixed in abc1234')] }),
+      ocrThread({ id: 't2', path: 'a.js', finding: 'input reaches find() unescaped', rootId: 200, replies: [human('Fixed too')] }),
+    ],
+    decisions: [accept],
+    cfg: { onlyCommentId: 201 },
+  })
+  const out = await run()
+  assert.equal(calls.length, 1)
+  assert.deepEqual(github.resolved, ['t2'])
+  assert.equal(out.threads, 1)
+})
+
+test('a reply-triggered run on a thread it does not own does nothing', async () => {
+  const { github, calls, run } = setup({
+    threads: [ocrThread({ id: 't1', path: 'a.js', finding: 'x', rootId: 100, replies: [human('Fixed')] })],
+    decisions: [accept],
+    cfg: { onlyCommentId: 999 },
+  })
+  const out = await run()
+  assert.equal(calls.length, 0)
+  assert.deepEqual(github.resolved, [])
+  assert.equal(out.threads, 0)
+})

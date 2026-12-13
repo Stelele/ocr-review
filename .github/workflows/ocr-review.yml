@@ -9,6 +9,14 @@
 # This file is consumed by every repo's dispatcher (see README); it has no own
 # event triggers — validation happens on the calling repos' pull_request runs,
 # which carry their own OCR_LLM_* secrets via `secrets: inherit`.
+#
+# Two caller events:
+#   pull_request                 the full run: review, then the sweeper.
+#   pull_request_review_comment  a reply in a review thread: only the sweeper's
+#                                conversation pass, on that one thread, so the bot
+#                                answers within minutes instead of on the next push.
+#                                The bot's own replies use GITHUB_TOKEN, and events
+#                                from GITHUB_TOKEN start no workflow: no reply loop.
 name: ocr-review
 
 on:
@@ -21,8 +29,11 @@ on:
         default: "ubuntu-latest"
 
 concurrency:
-  group: ocr-review-${{ github.ref }}
-  cancel-in-progress: true
+  # A reply run queues per thread and must not cancel a full review in progress
+  # (nor be cancelled by one): it gets its own group. A newer reply on the same
+  # thread replaces a queued one; the run reads the whole thread anyway.
+  group: ocr-review-${{ github.ref }}${{ github.event_name == 'pull_request_review_comment' && format('-thread-{0}', github.event.comment.in_reply_to_id) || '' }}
+  cancel-in-progress: ${{ github.event_name != 'pull_request_review_comment' }}
 
 permissions:
   # contents: write is required by resolve_outdated (GitHub gates the resolve
@@ -35,6 +46,16 @@ jobs:
   review:
     name: ai code review
     runs-on: ${{ inputs.runner }}
+    # A review comment starts a run only when it is a human's reply in an existing
+    # thread on a same-repo PR, and the conversation pass is on. Top-level review
+    # comments, bot comments and fork PRs (no secrets; attacker-controlled files)
+    # start nothing.
+    if: >-
+      github.event_name != 'pull_request_review_comment' ||
+      (github.event.comment.in_reply_to_id &&
+       github.event.comment.user.type != 'Bot' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       vars.VERDICT_CONVERSATIONS != 'false')
     # Every run executes inside a pinned Docker image — the same posture the
     # estate's deployable work holds. A self-hosted runner otherwise inherits
     # whatever Node the job's non-interactive shell resolves: on ngift-pc that
@@ -78,6 +99,8 @@ jobs:
         # is ephemeral, so it cannot leak beyond this run.
         run: git config --global --add safe.directory '*'
       - name: Run OpenCodeReview
+        # A reply changes no code: nothing to review.
+        if: github.event_name != 'pull_request_review_comment'
         # alibaba/open-code-review, pinned to a full commit SHA (dependabot's
         # SHA-commented pattern). SHA was resolved live from upstream's
         # v1.13.5 release via the commits API and equals the release head —
@@ -235,6 +258,9 @@ jobs:
           VERDICT_CONVERSATIONS: ${{ vars.VERDICT_CONVERSATIONS }}
           VERDICT_MAX_CONVERSATIONS: ${{ vars.VERDICT_MAX_CONVERSATIONS }}
           JEV_MODEL: ${{ vars.JEV_MODEL }}
+          # Set on a reply run: the thread root's comment id. The sweeper then judges
+          # only that thread and skips its first pass.
+          VERDICT_ONLY_COMMENT: ${{ github.event_name == 'pull_request_review_comment' && github.event.comment.in_reply_to_id || '' }}
           # JEV_TOKEN is deliberately NOT mapped to OCR_LLM_TOKEN: the sweeper
           # falls back to OCR_LLM_TOKEN itself (the OpenCode key serves both
           # endpoints), and an explicitly provisioned JEV_TOKEN secret is what

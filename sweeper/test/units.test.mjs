@@ -206,3 +206,12 @@ test('github.replyToThread posts a thread reply through GraphQL', async () => {
   assert.match(seen[0].query, /addPullRequestReviewThreadReply/)
   assert.deepEqual(seen[0].variables, { id: 'T1', body: 'hello' })
 })
+
+test('config: VERDICT_ONLY_COMMENT scopes the run to one thread; junk is ignored with a note', () => {
+  const env = { OCR_REPOSITORY: 'o/r', OCR_PR_NUMBER: '1', OCR_HEAD_SHA: 'h', GITHUB_TOKEN: 't', OCR_LLM_URL: 'https://opencode.ai/zen/go/v1', OCR_LLM_TOKEN: 'k', OCR_LLM_MODEL: 'm' }
+  assert.equal(loadConfig(env).cfg.onlyCommentId, null)
+  assert.equal(loadConfig({ ...env, VERDICT_ONLY_COMMENT: '4899101453' }).cfg.onlyCommentId, 4899101453)
+  const junk = loadConfig({ ...env, VERDICT_ONLY_COMMENT: 'abc' })
+  assert.equal(junk.cfg.onlyCommentId, null)
+  assert.ok(junk.notes.some((n) => n.includes('VERDICT_ONLY_COMMENT')))
+})

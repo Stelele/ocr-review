@@ -25,7 +25,10 @@ const dropLead = (text) => text.replace(/^\s*(verified|accepted)\s*:\s*/i, '')
 export async function runConversations({ cfg, github, agent, sleep, log, now = Date.now, startedAt = now() }) {
   const outcome = newConversationOutcome()
   const { threads } = await github.listThreads(cfg.prNumber)
-  const convs = selectConversations(threads)
+  const scoped = cfg.onlyCommentId
+    ? threads.filter((t) => t.comments.nodes.some((n) => n.databaseId === cfg.onlyCommentId))
+    : threads
+  const convs = selectConversations(scoped)
   outcome.threads = convs.length
   if (convs.length === 0) return outcome
 

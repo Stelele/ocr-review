@@ -72,6 +72,14 @@ export function loadConfig(env, argv = []) {
   // so an empty key disables the pass rather than silently using another model.
   cfg.conversationsActive = cfg.conversations && !!cfg.llmToken && isOpencodeHost(cfg.llmUrl)
   cfg.agentTimeoutMs = 300000
+  // A reply-triggered run (pull_request_review_comment): the REST id of a comment in
+  // the thread that was replied to. Only that thread is judged, and the first pass is
+  // skipped (a reply changes no code). Empty means a normal, whole-PR sweep.
+  const onlyRaw = (env.VERDICT_ONLY_COMMENT || '').trim()
+  cfg.onlyCommentId = /^[1-9][0-9]*$/.test(onlyRaw) ? Number(onlyRaw) : null
+  if (onlyRaw && cfg.onlyCommentId === null) {
+    notes.push(`VERDICT_ONLY_COMMENT="${onlyRaw}" is not a comment id; sweeping the whole PR`)
+  }
   if (cfg.conversations && !cfg.conversationsActive) {
     notes.push('conversation pass disabled for this run (no OCR_LLM_TOKEN, or OCR_LLM_URL is not an opencode host)')
   }

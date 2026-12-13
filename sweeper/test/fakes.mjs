@@ -21,10 +21,12 @@ export function repoState(files, { complete = true } = {}) {
 
 export const BADGE = (sev) => `![bug · ${sev}](https://img.shields.io/badge/bug-${sev}-orange)`
 
-export function ocrThread({ id, path, finding, severity = 'medium', replies = [], resolved = false }) {
+// `rootId` numbers the comments (REST ids): the root gets rootId, replies rootId+1, +2…
+export function ocrThread({ id, path, finding, severity = 'medium', replies = [], resolved = false, rootId = null }) {
+  const dbId = (i) => (rootId === null ? null : rootId + i)
   const nodes = [
-    { author: { login: 'github-actions' }, body: `<!-- ocr-1-1-abc -->\n${BADGE(severity)}\n\n${finding}`, diffHunk: '@@ -1,1 +1,1 @@\n+flagged()', originalCommit: { oid: 'REVIEWED' } },
-    ...replies.map((r) => ({ author: { login: r.login }, body: r.body })),
+    { databaseId: dbId(0), author: { login: 'github-actions' }, body: `<!-- ocr-1-1-abc -->\n${BADGE(severity)}\n\n${finding}`, diffHunk: '@@ -1,1 +1,1 @@\n+flagged()', originalCommit: { oid: 'REVIEWED' } },
+    ...replies.map((r, i) => ({ databaseId: dbId(i + 1), author: { login: r.login }, body: r.body })),
   ]
   return {
     id, isResolved: resolved, path, originalLine: 1,
