@@ -14,6 +14,7 @@ one. To change how every repo is reviewed, you edit this repo and nowhere else.
 - [Set up a repo](#set-up-a-repo)
 - [Configuration reference](#configuration-reference)
 - [Replying to the bot](#replying-to-the-bot)
+- [Limitations](#limitations)
 - [Troubleshooting](#troubleshooting)
 - [Maintaining this repo](#maintaining-this-repo)
 
@@ -192,6 +193,42 @@ Replying starts a short run for that thread only. An answer usually comes within
 The bot never answers its own comments, so it can't get into a loop. If you reopen a
 thread the bot resolved and reply again, the thread is treated as settled and resolved
 again.
+
+## Limitations
+
+**The review doesn't read your documentation.** OCR reviews the diff, not the repo's
+specs, ADRs, READMEs, `CLAUDE.md`/`AGENTS.md` or handover notes. It flags code that
+those documents describe as an accepted trade-off or a deliberate choice. In practice
+this is the most common reason findings are declined, with replies like "the spec (§7)
+requires…", "this is the documented, accepted trade-off", "as documented in the handover"
+or "(house ADRs)". Expect to decline these, and give the reason in your reply. The
+conversation agent can read any file in the checkout, so pointing it at the document
+helps it accept the decline.
+
+**It has no memory across PRs or repos.** A finding you declined on one PR can come back
+on the next PR, or in another repo with the same pattern. It also can't see contracts that
+live in another repo (for example, a backend's API that a frontend PR relies on).
+
+**Fork PRs get no review.** GitHub withholds secrets from fork PRs, so the job fails at
+**Verify required secrets**. The sweeper skips fork PRs on purpose.
+
+**The sweeper has per-run caps.** It judges at most `VERDICT_MAX_THREADS` (25) threads
+within `VERDICT_WALL_BUDGET_MIN` (25 minutes). Threads left over wait for the next push.
+Threads with more than 100 comments are skipped.
+
+**Merged PRs are never swept.** Threads still open when a PR merges stay open, unless
+someone runs [`scripts/backfill.mjs`](#backfilling-merged-prs).
+
+**Some features work only with OpenCode.** With an `OCR_LLM_URL` that isn't on
+`opencode.ai`, the conversation pass doesn't run, and the stage-1 screen runs only if you
+provide a `JEV_TOKEN`.
+
+**The human gets the last word.** The bot pushes back at most twice. After that, your
+answer settles the thread, even if it is wrong.
+
+**It isn't perfect.** On the latest replay the sweeper resolved 87% of real fixes, and it
+made 1 false resolve in 103 cases that should have stayed open. Everything it does is
+logged in the run, and a resolved thread can be reopened.
 
 ## Troubleshooting
 
